@@ -198,6 +198,18 @@ def _is_broad_summary_query(question: str) -> bool:
     return any(keyword in q_lower for keyword in SUMMARY_KEYWORDS)
 
 
+def _is_document_intro_query(question: str) -> bool:
+    q_lower = question.lower()
+    return bool(
+        re.search(r"\b(?:intro(?:duction)?|introduce|introducing)\b", q_lower)
+        or re.search(
+            r"\b(?:describe|explain|tell me about)\s+(?:this|the)\s+"
+            r"(?:document|pdf|file)\b",
+            q_lower,
+        )
+    )
+
+
 def _row_to_document(row: dict[str, object]) -> Document:
     return Document(
         page_content=str(row["chunk_text"]),
@@ -242,7 +254,8 @@ def retrieve_relevant_documents(
         ) from error
 
     terms = _extract_query_terms(question)
-    is_summary = _is_broad_summary_query(question)
+    is_intro = _is_document_intro_query(question)
+    is_summary = _is_broad_summary_query(question) or is_intro
     fetch_k = (8 if len(valid_ids) == 1 else 5) * len(valid_ids)
 
     vector_hits = db.search_document_chunks(
@@ -275,13 +288,16 @@ def retrieve_relevant_documents(
             lexical_hits = []
             for chunk in doc_chunks:
                 lex = _lexical_score(chunk, terms, question)
-                if lex >= 0.2:
+                if lex > 0.0:
                     lexical_hits.append((chunk, lex))
             lexical_hits.sort(key=lambda item: item[1], reverse=True)
             for chunk, _ in lexical_hits[:3]:
                 add_candidate(chunk, 0.45)
 
-        if is_summary and doc_chunks:
+        if is_intro and doc_chunks:
+            for chunk in doc_chunks[:3]:
+                add_candidate(chunk, 0.75)
+        elif is_summary and doc_chunks:
             total = len(doc_chunks)
             sample_indices = sorted({0, total // 3, (2 * total) // 3, total - 1})
             for idx in sample_indices:
