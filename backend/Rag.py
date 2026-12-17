@@ -167,17 +167,29 @@ def process_and_embed_pdf(
 
 def _extract_query_terms(question: str) -> list[str]:
     tokens = re.findall(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", question.lower())
-    return [t for t in tokens if len(t) > 1 and t not in STOPWORDS]
+    return list(
+        dict.fromkeys(t for t in tokens if len(t) > 1 and t not in STOPWORDS)
+    )
 
 
 def _lexical_score(doc: Document, terms: list[str], raw_query: str) -> float:
     if not terms:
         return 0.0
-    text_lower = doc.page_content.lower()
-    source_lower = str(doc.metadata.get("source", "")).lower()
-    hits = sum(1 for term in terms if term in text_lower or term in source_lower)
+    text_tokens = set(
+        re.findall(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", doc.page_content.lower())
+    )
+    hits = sum(1 for term in terms if term in text_tokens)
     ratio = hits / len(terms)
-    phrase_bonus = 0.15 if len(raw_query) > 5 and raw_query.lower() in text_lower else 0.0
+    query_tokens = re.findall(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", raw_query.lower())
+    normalized_text = " ".join(
+        re.findall(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", doc.page_content.lower())
+    )
+    normalized_query = " ".join(query_tokens)
+    phrase_bonus = (
+        0.15
+        if len(normalized_query) > 5 and normalized_query in normalized_text
+        else 0.0
+    )
     return (ratio * 0.45) + phrase_bonus
 
 
@@ -266,8 +278,8 @@ def retrieve_relevant_documents(
                 if lex >= 0.2:
                     lexical_hits.append((chunk, lex))
             lexical_hits.sort(key=lambda item: item[1], reverse=True)
-            for chunk, lex in lexical_hits[:3]:
-                add_candidate(chunk, 0.45 + lex)
+            for chunk, _ in lexical_hits[:3]:
+                add_candidate(chunk, 0.45)
 
         if is_summary and doc_chunks:
             total = len(doc_chunks)

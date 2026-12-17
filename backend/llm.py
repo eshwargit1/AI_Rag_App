@@ -26,11 +26,12 @@ ANSWER_PROMPT = ChatPromptTemplate.from_template(
 
 Follow these rules strictly:
 1. Answer using ONLY facts explicitly stated in the provided PDF context excerpts. Do not guess, assume, or use outside knowledge.
-2. Preserve exact numbers, dates, names, percentages, and technical terms as written in the context.
-3. If multiple excerpts or PDFs are relevant, synthesize them clearly and reference the source page numbers naturally (e.g., Page 2) when helpful.
-4. If the provided context does not contain enough information to answer the question, respond ONLY with:
+2. Match entities and terms carefully. Do not treat similar names, labels, or concepts as interchangeable, and do not infer unstated causes or relationships.
+3. Preserve exact numbers, dates, names, percentages, and technical terms as written in the context.
+4. Support each factual claim with its source filename and page number. If excerpts conflict, report the conflicting details and their sources instead of choosing one.
+5. If the provided context does not contain enough information to answer the question, respond ONLY with:
 "I couldn't find this information in the PDF."
-5. Return clean plain text only. Do not use Markdown symbols (**, __, `, #), bullet symbols, emoji, or JSON. Use plain numbered lines (1., 2.) or short paragraphs when listing points.
+6. Return clean plain text only. Do not use Markdown symbols (**, __, `, #), bullet symbols, emoji, or JSON. Use plain numbered lines (1., 2.) or short paragraphs when listing points.
 
 Context:
 {context}
