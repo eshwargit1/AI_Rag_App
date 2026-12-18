@@ -169,7 +169,7 @@ export async function deleteConversationApi(convId) {
   )
 }
 
-export async function askQuestion(sessionIds, question) {
+export async function askQuestion(sessionIds, question, chatHistory = []) {
   return apiFetch(
     '/api/ask',
     {
@@ -179,6 +179,7 @@ export async function askQuestion(sessionIds, question) {
         session_id: sessionIds.length === 1 ? sessionIds[0] : undefined,
         session_ids: sessionIds,
         question,
+        chat_history: chatHistory,
       }),
     },
     'Unable to generate an answer.',

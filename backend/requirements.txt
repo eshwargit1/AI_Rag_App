@@ -9,4 +9,10 @@ langchain-google-genai>=2.0.0
 langchain-text-splitters>=0.3.0
 langgraph>=0.2.0
 psycopg[binary]>=3.2.0
+numpy>=1.26.0
+onnxruntime>=1.18.0
+huggingface-hub>=0.24.0
+tokenizers>=0.19.0
+pillow>=10.0.0
+pytesseract>=0.3.10
 

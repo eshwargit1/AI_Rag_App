@@ -691,9 +691,26 @@ export function WorkspaceProvider({ children }) {
       setIsAsking(true)
       try {
         const sessionIds = accessibleDocuments.map((d) => d.id)
+        const existingConv = conversationsRef.current.find((c) => c.id === convId)
+        const priorMessages = existingConv?.messages ?? []
+        const lastMessage = priorMessages[priorMessages.length - 1]
+        const hasPendingQuestion =
+          lastMessage?.role === 'user' && lastMessage.content === questionText
+        const chatHistory = priorMessages
+          .slice(0, hasPendingQuestion ? -1 : undefined)
+          .filter(
+            (message) =>
+              !message.isError &&
+              (message.role === 'user' || message.role === 'assistant'),
+          )
+          .slice(-6)
+          .map((message) => ({
+            role: message.role,
+            content: message.content.slice(0, 4000),
+          }))
         let data
         try {
-          data = await askQuestion(sessionIds, questionText)
+          data = await askQuestion(sessionIds, questionText, chatHistory)
         } catch (firstErr) {
           const reuploadable = accessibleDocuments.filter(
             (d) => filesRef.current[d.id],
@@ -706,7 +723,7 @@ export function WorkspaceProvider({ children }) {
             await Promise.all(
               reuploadable.map((d) => uploadPdf(d.id, filesRef.current[d.id])),
             )
-            data = await askQuestion(sessionIds, questionText)
+            data = await askQuestion(sessionIds, questionText, chatHistory)
           } else {
             throw firstErr
           }
@@ -719,13 +736,15 @@ export function WorkspaceProvider({ children }) {
           citations: data.source_citations ?? [],
           createdAt: Date.now(),
         }
-        const existingConv = conversationsRef.current.find((c) => c.id === convId)
         if (existingConv) {
           const updatedConv = {
             ...existingConv,
             updatedAt: Date.now(),
             messages: [...existingConv.messages, aiMsg],
           }
+          conversationsRef.current = conversationsRef.current.map((conv) =>
+            conv.id === convId ? updatedConv : conv,
+          )
           setConversations((prev) =>
             prev.map((c) => (c.id === convId ? updatedConv : c)),
           )
@@ -751,6 +770,9 @@ export function WorkspaceProvider({ children }) {
               },
             ],
           }
+          conversationsRef.current = conversationsRef.current.map((conv) =>
+            conv.id === convId ? errConv : conv,
+          )
           setConversations((prev) =>
             prev.map((c) => (c.id === convId ? errConv : c)),
           )
