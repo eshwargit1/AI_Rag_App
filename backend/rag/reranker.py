@@ -7,12 +7,13 @@ import math
 import os
 import threading
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-import numpy as np
-import onnxruntime as ort
-from huggingface_hub import hf_hub_download
 from langchain_core.documents import Document
-from tokenizers import Tokenizer
+
+if TYPE_CHECKING:
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,8 @@ class LocalCrossEncoderReranker:
         self._tokenizer: Tokenizer | None = None
 
     def _load_file(self, filename: str) -> str:
+        from huggingface_hub import hf_hub_download
+
         try:
             return hf_hub_download(
                 repo_id=self.repo_id,
@@ -48,6 +51,9 @@ class LocalCrossEncoderReranker:
     def _ensure_loaded(self) -> tuple[ort.InferenceSession, Tokenizer]:
         if self._session is not None and self._tokenizer is not None:
             return self._session, self._tokenizer
+
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
 
         with self._lock:
             if self._session is not None and self._tokenizer is not None:
@@ -81,6 +87,8 @@ class LocalCrossEncoderReranker:
         """Return sigmoid-normalized relevance probabilities in [0.0, 1.0] for each doc."""
         if not documents:
             return []
+
+        import numpy as np
 
         session, tokenizer = self._ensure_loaded()
         input_names = {inp.name for inp in session.get_inputs()}

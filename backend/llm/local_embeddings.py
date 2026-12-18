@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
-import numpy as np
-import onnxruntime as ort
-from huggingface_hub import hf_hub_download
 from langchain_core.embeddings import Embeddings
-from tokenizers import Tokenizer
+
+if TYPE_CHECKING:
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,8 @@ class LocalBGEEmbeddings(Embeddings):
 
     def _load_file(self, filename: str) -> str:
         """Load model asset from local HuggingFace cache first, downloading if absent."""
+        from huggingface_hub import hf_hub_download
+
         try:
             return hf_hub_download(
                 repo_id=self.repo_id,
@@ -55,6 +57,9 @@ class LocalBGEEmbeddings(Embeddings):
         with self._lock:
             if self._session is not None and self._tokenizer is not None:
                 return self._session, self._tokenizer
+
+            import onnxruntime as ort
+            from tokenizers import Tokenizer
 
             model_path = self._load_file("onnx/model_quantized.onnx")
             tokenizer_path = self._load_file("tokenizer.json")
@@ -75,6 +80,8 @@ class LocalBGEEmbeddings(Embeddings):
     def _encode(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []
+
+        import numpy as np
 
         session, tokenizer = self._ensure_loaded()
         input_names = {inp.name for inp in session.get_inputs()}

@@ -80,9 +80,23 @@ def index_pdf(
             status_code=422,
             detail="No readable text found. This PDF may contain scanned images.",
         )
+    page_count = len(documents)
+    ocr_pages = sum(
+        1 for document in documents
+        if str(document.metadata.get("extraction_method", "")).startswith("ocr")
+    )
 
     t_chunk = time.perf_counter()
-    chunks = split_documents(documents)
+    chunks: list[Document] = []
+    for page_document in documents:
+        page_chunks = split_documents([page_document])
+        for chunk in page_chunks:
+            chunk.metadata["chunk_index"] = len(chunks)
+            chunks.append(chunk)
+        page_document.page_content = ""
+    del page_chunks
+    del page_document
+    del documents
     timer.record("chunk_ms", time.perf_counter() - t_chunk)
 
     provider = get_embedding_provider()
@@ -194,13 +208,9 @@ def index_pdf(
     timer.record("embed_ms", stage_timings["embed_seconds"])
     timer.record("persist_ms", stage_timings["persist_seconds"])
 
-    ocr_pages = sum(
-        1 for d in documents if str(d.metadata.get("extraction_method", "")).startswith("ocr")
-    )
-
     pdf_sessions[session_id] = PDFSession(
         pdf_name=filename,
-        page_count=len(documents),
+        page_count=page_count,
         chunk_count=len(chunks),
         chunks=chunks,
         is_cosine=True,
@@ -211,7 +221,7 @@ def index_pdf(
     log_pipeline_event(
         "rag_index",
         filename=filename,
-        pages=len(documents),
+        pages=page_count,
         chunks=len(chunks),
         ocr_pages=ocr_pages,
         embedding_model=active_name,
@@ -219,7 +229,7 @@ def index_pdf(
     )
     return {
         "filename": filename,
-        "pages": len(documents),
+        "pages": page_count,
         "chunks": len(chunks),
         "ocr_pages": ocr_pages,
         "thumbnail": thumbnail,
