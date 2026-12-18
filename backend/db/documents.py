@@ -213,17 +213,21 @@ def save_document_chunks(
     user_id: str,
     chunks: list[dict[str, object]],
     embedding_dimension: int,
+    replace_existing: bool = True,
+    finalize: bool = True,
+    total_chunks: int | None = None,
 ) -> None:
-    """Replace stored text chunks and embeddings for a PDF atomically."""
+    """Persist a batch of PDF chunks, optionally replacing or finalizing the index."""
     if embedding_dimension not in {384, 3072}:
         raise ValueError(f"Unsupported embedding dimension: {embedding_dimension}")
 
     with get_connection() as conn:
         columns = _document_chunk_columns(conn)
-        conn.execute(
-            "DELETE FROM document_chunks WHERE pdf_document_id = %s AND user_id = %s",
-            (doc_id, user_id),
-        )
+        if replace_existing:
+            conn.execute(
+                "DELETE FROM document_chunks WHERE pdf_document_id = %s AND user_id = %s",
+                (doc_id, user_id),
+            )
         if embedding_dimension == 3072 and "embedding" in columns:
             embedding_columns = ["embedding"]
         else:
@@ -278,10 +282,11 @@ def save_document_chunks(
         if rows_to_insert:
             with conn.cursor() as cursor:
                 cursor.executemany(insert_sql, rows_to_insert)
-        conn.execute(
-            "UPDATE pdf_documents SET chunk_count = %s WHERE id = %s AND user_id = %s",
-            (len(chunks), doc_id, user_id),
-        )
+        if finalize:
+            conn.execute(
+                "UPDATE pdf_documents SET chunk_count = %s WHERE id = %s AND user_id = %s",
+                (total_chunks if total_chunks is not None else len(chunks), doc_id, user_id),
+            )
         conn.commit()
 
 

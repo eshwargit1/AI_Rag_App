@@ -33,6 +33,13 @@ except ImportError:
     )
 
 logger = logging.getLogger(__name__)
+EMBEDDING_BATCH_SIZE = 100
+
+
+class _EmbeddingProviderError(Exception):
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+        super().__init__(str(error))
 
 
 @dataclass
@@ -82,70 +89,110 @@ def index_pdf(
     active_embedding = get_embeddings()
     active_name = _describe_embedding(active_embedding)
 
-    t_embed = time.perf_counter()
-    vectors: list[list[float]] | None = None
-    try:
-        vectors = active_embedding.embed_documents(
-            [chunk.page_content for chunk in chunks]
-        )
-    except HTTPException:
-        raise
-    except Exception as error:
-        if provider == "auto" and is_quota_or_network_error(error):
-            logger.warning(
-                "Primary embedding (%s) failed for '%s' (%s); falling back to local %s.",
-                active_name,
-                filename,
-                error,
-                LOCAL_EMBEDDING_MODEL,
-            )
-            active_embedding = get_local_embeddings()
-            active_name = LOCAL_EMBEDDING_MODEL
-            vectors = active_embedding.embed_documents(
-                [chunk.page_content for chunk in chunks]
-            )
-        else:
-            raise HTTPException(
-                status_code=502,
-                detail=f"PDF embedding failed: {error}",
-            ) from error
-    if vectors is None or len(vectors) != len(chunks):
-        raise HTTPException(
-            status_code=502,
-            detail="Embedding provider returned a mismatched chunk count.",
-        )
-    timer.record("embed_ms", time.perf_counter() - t_embed)
-
-    t_persist = time.perf_counter()
+    stage_timings = {"embed_seconds": 0.0, "persist_seconds": 0.0}
+    database = None
     if user_id:
         try:
             try:
-                from .. import db
+                from .. import db as database
             except ImportError:
-                import db
+                import db as database
+        except ImportError as error:
+            raise HTTPException(
+                status_code=500,
+                detail="Database module could not be loaded for PDF indexing.",
+            ) from error
+
+    def embed_and_store(embedding: Embeddings) -> None:
+        for start in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
+            batch = chunks[start : start + EMBEDDING_BATCH_SIZE]
+            t_batch = time.perf_counter()
+            try:
+                vectors = embedding.embed_documents(
+                    [chunk.page_content for chunk in batch]
+                )
+            except HTTPException:
+                raise
+            except Exception as error:
+                raise _EmbeddingProviderError(error) from error
+            finally:
+                stage_timings["embed_seconds"] += time.perf_counter() - t_batch
+
+            if len(vectors) != len(batch):
+                raise HTTPException(
+                    status_code=502,
+                    detail="Embedding provider returned a mismatched chunk count.",
+                )
             dimension = len(vectors[0]) if vectors else 0
-            db.save_document_chunks(
-                doc_id=str(session_id),
-                user_id=user_id,
-                chunks=[
+            if dimension not in {384, 3072} or any(
+                len(vector) != dimension for vector in vectors
+            ):
+                raise HTTPException(
+                    status_code=502,
+                    detail="Embedding provider returned an unsupported vector dimension.",
+                )
+
+            if database is not None and user_id:
+                batch_chunks = [
                     {
-                        "chunk_index": idx,
+                        "chunk_index": start + idx,
                         "page_number": int(chunk.metadata.get("page", 0)),
                         "chunk_text": chunk.page_content,
                         "embedding": vector,
                     }
-                    for idx, (chunk, vector) in enumerate(zip(chunks, vectors))
-                ],
-                embedding_dimension=dimension,
-            )
-        except HTTPException:
-            raise
-        except Exception as error:
+                    for idx, (chunk, vector) in enumerate(zip(batch, vectors))
+                ]
+                t_persist = time.perf_counter()
+                try:
+                    database.save_document_chunks(
+                        doc_id=str(session_id),
+                        user_id=user_id,
+                        chunks=batch_chunks,
+                        embedding_dimension=dimension,
+                        replace_existing=start == 0,
+                        finalize=start + len(batch) == len(chunks),
+                        total_chunks=len(chunks),
+                    )
+                except HTTPException:
+                    raise
+                except Exception as error:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Failed to store PDF embeddings in Supabase: {error}",
+                    ) from error
+                finally:
+                    stage_timings["persist_seconds"] += (
+                        time.perf_counter() - t_persist
+                    )
+
+    try:
+        embed_and_store(active_embedding)
+    except _EmbeddingProviderError as error:
+        if provider != "auto" or not is_quota_or_network_error(error.error):
             raise HTTPException(
                 status_code=502,
-                detail=f"Failed to store PDF embeddings in Supabase: {error}",
-            ) from error
-    timer.record("persist_ms", time.perf_counter() - t_persist)
+                detail=f"PDF embedding failed: {error.error}",
+            ) from error.error
+
+        logger.warning(
+            "Primary embedding (%s) failed for '%s' (%s); falling back to local %s.",
+            active_name,
+            filename,
+            error.error,
+            LOCAL_EMBEDDING_MODEL,
+        )
+        active_embedding = get_local_embeddings()
+        active_name = LOCAL_EMBEDDING_MODEL
+        try:
+            embed_and_store(active_embedding)
+        except _EmbeddingProviderError as fallback_error:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Local PDF embedding failed: {fallback_error.error}",
+            ) from fallback_error.error
+
+    timer.record("embed_ms", stage_timings["embed_seconds"])
+    timer.record("persist_ms", stage_timings["persist_seconds"])
 
     ocr_pages = sum(
         1 for d in documents if str(d.metadata.get("extraction_method", "")).startswith("ocr")
