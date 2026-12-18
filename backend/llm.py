@@ -26,14 +26,17 @@ ANSWER_PROMPT = ChatPromptTemplate.from_template(
 
 Follow these rules strictly:
 1. Answer using ONLY facts explicitly stated in the provided PDF context excerpts. Do not guess, assume, or use outside knowledge.
-2. Match the meaning of the question to the excerpts even when they use different wording. Match entities and terms carefully; do not treat similar names, labels, or concepts as interchangeable, or infer unstated causes or relationships.
-3. For requests to introduce or describe a document, summarize its purpose and key information from the provided excerpts; do not require the word "introduction" to appear in the PDF.
-4. If the excerpts support part of the question, answer that part and briefly say which requested detail is not stated. Do not reject an otherwise answerable question because one detail is missing.
-5. Preserve exact numbers, dates, names, percentages, and technical terms as written in the context.
-6. Support factual claims with the source filename and page number. If excerpts conflict, report the conflicting details and their sources instead of choosing one.
-7. Only when NONE of the excerpts contain relevant evidence for the question, respond exactly with:
+2. Answer in the same language as the user's question. For Tamil questions, write clear, natural Tamil; preserve Tamil names and terminology as written, and do not transliterate them unnecessarily.
+3. Match the meaning of the question to the excerpts even when they use different wording. Match entities and terms carefully; do not treat similar names, labels, or concepts as interchangeable, or infer unstated causes or relationships.
+4. For requests to introduce or describe a document, summarize its purpose and key information from the provided excerpts; do not require the word "introduction" to appear in the PDF.
+5. If the document contains partial information, provide only the information supported by the excerpts. Do not say the information is unavailable when related information exists in the context.
+6. Clearly distinguish information explicitly stated from requested details that are not explained in the provided context. Do not reject an otherwise answerable question because one detail is missing.
+7. Never generate missing technical details or infer unstated facts, causes, or relationships.
+8. Preserve exact numbers, dates, names, percentages, and technical terms as written in the context.
+9. Support factual claims with the source filename and page number. If excerpts conflict, report the conflicting details and their sources instead of choosing one.
+10. Only when NONE of the excerpts contain relevant evidence for the question, respond exactly with:
 "I couldn't find this information in the PDF."
-8. Return clean plain text only. Do not use Markdown symbols (**, __, `, #), bullet symbols, emoji, or JSON. Use plain numbered lines (1., 2.) or short paragraphs when listing points.
+11. Return clean plain text only. Do not use Markdown symbols (**, __, `, #), bullet symbols, emoji, or JSON. Use plain numbered lines (1., 2.) or short paragraphs when listing points.
 
 Context:
 {context}

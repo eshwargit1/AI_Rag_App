@@ -2,6 +2,7 @@
 
 import base64
 import re
+import unicodedata
 from typing import Literal, TypedDict
 
 import pymupdf
@@ -27,6 +28,9 @@ STOPWORDS = {
     "does", "for", "from", "how", "i", "in", "is", "it", "me", "of", "on",
     "or", "please", "tell", "that", "the", "their", "these", "this", "to",
     "was", "were", "what", "when", "where", "which", "who", "why", "with",
+    "இந்த", "அந்த", "எந்த", "என்ன", "எப்படி", "எப்போது", "எங்கே", "யார்",
+    "ஏன்", "ஒரு", "மற்றும்", "அல்லது", "பற்றி", "செய்து", "தயவு",
+    "சொல்லுங்கள்", "கூறுங்கள்",
 }
 
 SUMMARY_KEYWORDS = {
@@ -165,8 +169,23 @@ def process_and_embed_pdf(
     }
 
 
+def _tokenize_text(text: str) -> list[str]:
+    tokens: list[str] = []
+    current: list[str] = []
+    for character in unicodedata.normalize("NFKC", text).casefold():
+        category = unicodedata.category(character)
+        if category[0] in {"L", "N"} or (category[0] == "M" and current):
+            current.append(character)
+        elif current:
+            tokens.append("".join(current))
+            current.clear()
+    if current:
+        tokens.append("".join(current))
+    return tokens
+
+
 def _extract_query_terms(question: str) -> list[str]:
-    tokens = re.findall(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", question.lower())
+    tokens = _tokenize_text(question)
     return list(
         dict.fromkeys(t for t in tokens if len(t) > 1 and t not in STOPWORDS)
     )
@@ -175,15 +194,11 @@ def _extract_query_terms(question: str) -> list[str]:
 def _lexical_score(doc: Document, terms: list[str], raw_query: str) -> float:
     if not terms:
         return 0.0
-    text_tokens = set(
-        re.findall(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", doc.page_content.lower())
-    )
+    text_tokens = set(_tokenize_text(doc.page_content))
     hits = sum(1 for term in terms if term in text_tokens)
     ratio = hits / len(terms)
-    query_tokens = re.findall(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", raw_query.lower())
-    normalized_text = " ".join(
-        re.findall(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", doc.page_content.lower())
-    )
+    query_tokens = _tokenize_text(raw_query)
+    normalized_text = " ".join(_tokenize_text(doc.page_content))
     normalized_query = " ".join(query_tokens)
     phrase_bonus = (
         0.15
